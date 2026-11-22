@@ -23,9 +23,6 @@ My coursework from MBZUAI, organized by semester and course. Each project folder
 - [Drone collision prevention](spring-2026/data-structures-algorithms/drone-collision-prevention)
 - [Pharaoh Tron bot](spring-2026/data-structures-algorithms/pharaoh-tron-bot)
 
-**Software Engineering**
-- [Collaborative document editor](spring-2026/software-engineering/collab-doc-editor) (team project)
-
 **Intro to ML**
 - [Loan risk prediction](spring-2026/intro-to-ml/loan-risk-prediction)
 
