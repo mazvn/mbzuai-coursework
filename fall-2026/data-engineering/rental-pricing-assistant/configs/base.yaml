@@ -1,0 +1,114 @@
+# All settings of the system, one section per step. The code reads them from here,
+# so no number is typed into the code itself.
+
+paths:
+  raw_dir: data/raw            # the three supplied Parquet files (never committed; versioned by their SHA-256)
+  work_dir: work               # everything the pipeline writes, one folder per table and date
+  models_dir: models           # one folder per trained model version
+
+data:
+  first_day: "2026-08-15"      # first snapshot day in the supplied data
+  last_day: "2026-11-08"       # last snapshot day in the supplied data
+  max_lead: 59                 # a snapshot covers nights 0 to 59 days ahead
+  min_lead: 1                  # lead 0 (tonight) cannot be labelled from daily snapshots
+
+label:
+  horizon_days: 7              # "booked within the next seven days"
+  # A night counts as still open at the end of its window only if it was seen open
+  # on the window's last day or the day before (one missing snapshot day is tolerated).
+  end_tolerance_days: 1
+  # When the snapshots around a window's end are missing, mostly the nights that were taken
+  # can still be labelled, so that day's labels are biased toward 1 (e.g. 5 Sep 2026: 84%
+  # unlabelled, 52% positive). A day with more unlabelled rows than this is not used.
+  max_unlabelled_share: 0.10
+  # Reservation statuses that mean "a guest booked it" (cancelled ones were bookings when made).
+  booking_statuses: [booked, cancelled]
+
+clean:
+  max_stay_nights: 365         # longer "stays" are data errors (one has 1,468 nights)
+  max_check_in_after_last_day_days: 730   # check-ins in 2048 are data errors
+  max_rate_eur: 5000           # a nightly rate above this is treated as an error
+  status_groups:
+    booked: [CONFIRMED, MODIFIED, STAYING, PENDING, PAID, NO_SHOW]
+    cancelled: [CANCELLED, CANCELLED_BY_OWNER]
+    blocked: [BLOCKED, OWNER, UNAVAILABLE]
+    not_booking: [INQUIRY, EXPIRED]
+  channel_aliases:
+    BOOKING: BOOKING_COM
+    BLOCKED CHANNEL: BLOCK
+    UNKNOWN PLATFORM: UNKNOWN
+    "": UNKNOWN
+
+quality:
+  min_rows_share_of_recent: 0.5   # a day with fewer rows than half the recent median is "partial"
+  recent_days: 7
+
+# Fixed exchange rates to EUR (EUR per one unit of each currency), used only to compare prices
+# across listings and for new listings: a known listing is compared with its own past prices, so
+# the rates cancel out for it. Taken from the ECB euro reference rates of one day (as_of): the ECB
+# publishes units per euro, so each value here is 1 / the ECB rate. Changing them changes the
+# features, so it needs a pipeline rerun and a retrain.
+fx_to_eur:
+  as_of: "ECB euro reference rates of 2026-11-06 (OJ C 2026/05539): 1 EUR = 0.83415 GBP, 1.1165 USD, 2.0141 NZD"
+  EUR: 1.0
+  GBP: 1.198825
+  USD: 0.895656
+  NZD: 0.4965
+
+features:
+  price_window_days: 28        # "typical price" of a listing = geometric mean of its rates over this window
+  smoothing_m: 20              # target-encoding smoothing: how many rows the prior counts as
+  prior_booking_rate: 0.10     # prior before any label has matured
+  gap_cap: 14                  # open runs longer than this are capped
+  unknown_neighbour: 0.5       # a neighbouring night not shown in the calendar
+  default_fill: 0.5            # calendar fill when the listing's calendar is unknown
+  price_ratio_clip: 1.5        # |log(price / typical price)| above this is capped (x0.22 to x4.5)
+  countries: [greece, new zealand, united kingdom]   # one column each, the rest go to "other"
+
+split:
+  val_days: 14
+  test_days: 14
+  gap_days: 7                  # = label horizon, so no label window crosses a split boundary
+  holdout_share: 0.10          # listings kept out of training entirely, to measure unseen listings
+
+model:
+  hidden: 64                   # width of the two hidden layers
+  dropout: 0.1
+
+train:
+  seed: 42
+  device: cpu                  # cpu keeps runs reproducible
+  batch_size: 4096
+  learning_rate: 0.0003
+  weight_decay: 0.0
+  max_epochs: 30
+  patience: 3                  # stop after this many epochs without a better validation log loss
+  num_workers: 0
+
+evaluate:
+  risk_threshold: 0.05         # a night is "at risk" of staying empty below this booking probability
+  calibration_bins: 10
+  baseline_smoothing_m: 50
+  price_check_factor: 1.10     # the check: raising every price by this factor must never raise a probability
+  price_check_rows: 20000
+
+serve:
+  model_dir: null              # null = the newest folder in models/
+  price_factors: [0.70, 0.75, 0.80, 0.85, 0.90, 0.95, 1.00, 1.05, 1.10, 1.15, 1.20, 1.25, 1.30]
+  min_revenue_gain: 0.02       # suggest a new price only if expected revenue rises by at least 2%
+  # A night at risk (below evaluate.risk_threshold) is only offered the same or a lower price: the
+  # company wants such nights filled, and the learned price effect is too uncertain (prices in the
+  # data are confounded with demand) to justify raising a price nobody is paying.
+  never_raise_at_risk: true
+  context_cache_days: 3        # snapshot days kept in memory by the service
+  max_request_price: 100000    # a requested price above this is refused as malformed (422)
+
+tracking:
+  uri: mlflow.db               # SQLite file in the project folder (as in Lab 11); an absolute URI also works
+  experiment: rental-booking
+  enabled: true
+
+monitor:
+  max_log_loss_increase: 0.15  # alert when a day's log loss is 15% above the model's validation log loss
+  max_calibration_gap: 0.02    # alert when mean prediction and booked share differ by more than 2 points
+  consecutive_days: 3          # recommend retraining after this many days in a row with an alert

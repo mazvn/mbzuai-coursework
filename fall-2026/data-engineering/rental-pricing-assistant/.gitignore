@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+.ipynb_checkpoints/
+.pytest_cache/
+mlruns/
+mlflow.db
+mlartifacts/
+# The supplied data is proprietary: never commit it. Each model records its hash.
+/data/raw
+/work
+*.log
+work_*.log

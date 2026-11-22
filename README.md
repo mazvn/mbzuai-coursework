@@ -33,3 +33,4 @@ My coursework from MBZUAI, organized by semester and course. Each project folder
 
 **Data Engineering**
 - [Marketplace delivery pipeline](fall-2026/data-engineering/marketplace-delivery-pipeline)
+- [Rental pricing assistant](fall-2026/data-engineering/rental-pricing-assistant)
